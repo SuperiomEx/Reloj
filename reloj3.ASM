@@ -49,7 +49,7 @@ DIGIT_HEIGHT        equ 50          ; Cambiar: mismo que cronómetro
 SEGMENT_WIDTH       equ 20          ; Ya correcto: 20 píxeles
 SEGMENT_HEIGHT      equ 20          ; Ya correcto: 20 píxeles
 SEGMENT_GAP         equ 2           ; Cambiar: usar mismo que cronómetro
-COLON_WIDTH         equ 8           ; Cambiar: usar mismo que cronómetro
+COLON_WIDTH         equ 8           ; Cambiar: usar misma posición que cronómetro
 DOT_SIZE            equ 4           ; Cambiar: usar mismo que cronómetro (más pequeño)
 COLOR_BG            equ 0           ; Negro
 COLOR_ON            equ 14          ; Color inicial (amarillo brillante)
@@ -60,9 +60,13 @@ current_hours       db 0
 current_minutes     db 0
 current_seconds     db 0
 prev_minutes        db 0
-color_index         db 14       ; Cambiar: empezar en amarillo (visible)
-color_on            db 14       ; Cambiar: amarillo inicial
-key_pressed         db 0        ; Bandera para tecla Enter
+prev_hours          db 0        ; Agregar variable para horas previas
+prev_seconds        db 0        ; Agregar variable para segundos previos
+color_index         db 14       
+color_on            db 14       
+key_pressed         db 0        
+display_dirty       db 1        ; Agregar flag para forzar redibujado inicial
+
 ; Tabla de patrones de 7 segmentos (0-9)
 seven_seg_patterns:
     db 0x3F ; 0: ABCDEF
@@ -89,8 +93,14 @@ main_loop:
     call get_system_time
     ; Verificar si los minutos han cambiado
     call check_minute_change
+    ; Verificar si el tiempo ha cambiado (anti-parpadeo)
+    call check_time_changed
     ; Solo redibujar si es necesario
+    cmp byte [display_dirty], 0
+    je .skip_display
     call display_7segment_clock
+    mov byte [display_dirty], 0
+.skip_display:
     ; Verificar si se presionó Enter para reiniciar colores
     mov ah, 1
     int 16h
@@ -153,6 +163,38 @@ bcd_to_binary:
     pop ax
     mov al, bl
     ret
+check_time_changed:
+    ; Verificar si el tiempo ha cambiado para evitar parpadeo
+    mov al, [current_hours]
+    cmp al, [prev_hours]
+    jne .time_changed
+    
+    mov al, [current_minutes]
+    cmp al, [prev_minutes]
+    jne .time_changed
+    
+    mov al, [current_seconds]
+    cmp al, [prev_seconds]
+    jne .time_changed
+    
+    ; Si no ha cambiado y no está marcado como sucio, no hacer nada
+    cmp byte [display_dirty], 0
+    je .no_update
+    
+.time_changed:
+    ; Actualizar valores previos
+    mov al, [current_hours]
+    mov [prev_hours], al
+    mov al, [current_minutes]
+    mov [prev_minutes], al
+    mov al, [current_seconds]
+    mov [prev_seconds], al
+    
+    ; Marcar que necesita actualización
+    mov byte [display_dirty], 1
+    
+.no_update:
+    ret
 check_minute_change:
     ; Verificar si los minutos han cambiado
     mov al, [current_minutes]
@@ -160,9 +202,7 @@ check_minute_change:
     jne .minute_changed
     jmp .no_change
 .minute_changed:
-    ; Actualizar valor previo
-    mov al, [current_minutes]
-    mov [prev_minutes], al
+    ; Actualizar valor previo se hace en check_time_changed ahora
     ; Incrementar índice de color
     inc byte [color_index]
     ; Evitar colores oscuros (0-7) que no se ven bien
@@ -173,11 +213,13 @@ check_minute_change:
     ; Limitar el índice a 255
     cmp byte [color_index], 255
     jle .no_wrap
-    mov byte [color_index], 8    ; Cambiar: reiniciar en 8 (gris claro)
+    mov byte [color_index], 8    
 .no_wrap:
     ; Actualizar color_on
     mov al, [color_index]
     mov [color_on], al
+    ; Marcar display como sucio
+    mov byte [display_dirty], 1
 .no_change:
     ret
 ;--------------------------------------------
