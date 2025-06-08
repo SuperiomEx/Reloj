@@ -113,8 +113,9 @@ main_loop:
     call small_delay
     jmp main_loop
 .reset_colors:
-    mov byte [color_index], 14   ; Cambiar: reiniciar en amarillo
-    mov byte [color_on], 14      ; Actualizar color actual
+    mov byte [color_index], 1    ; Cambiar: reiniciar en 1 para evitar negro
+    mov byte [color_on], 1       ; Cambiar: actualizar color actual a 1
+    mov byte [display_dirty], 1  ; Forzar actualización del display
     jmp main_loop
 .exit:
     mov ax, 0x0003
@@ -203,19 +204,14 @@ check_minute_change:
     jmp .no_change
 .minute_changed:
     ; Actualizar valor previo se hace en check_time_changed ahora
-    ; Incrementar índice de color
+    ; Incrementar índice de color para rotar por TODOS los 255 colores
     inc byte [color_index]
-    ; Evitar colores oscuros (0-7) que no se ven bien
-    cmp byte [color_index], 8
-    jae .color_ok
-    mov byte [color_index], 8
+    ; Si llega a 256 (overflow), volver a 1 (evitar color 0 que es negro)
+    cmp byte [color_index], 0
+    jne .color_ok
+    mov byte [color_index], 1
 .color_ok:
-    ; Limitar el índice a 255
-    cmp byte [color_index], 255
-    jle .no_wrap
-    mov byte [color_index], 8    
-.no_wrap:
-    ; Actualizar color_on
+    ; Actualizar color_on directamente con el índice
     mov al, [color_index]
     mov [color_on], al
     ; Marcar display como sucio
